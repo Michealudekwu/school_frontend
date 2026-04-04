@@ -4,8 +4,19 @@
 
 import React, { useState } from 'react';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/contexts/useAuth';
 import Sidebar from './Sidebar';
+
+/** Admins may only access /admin and /profile; redirect everything else to /admin. */
+const AdminRouteGuard: React.FC = () => {
+  const { user } = useAuth();
+  const location = useLocation();
+  if (user?.role !== 'admin') return null;
+  const path = location.pathname;
+  if (path === '/admin' || path.startsWith('/admin/')) return null;
+  if (path === '/profile' || path.startsWith('/profile/')) return null;
+  return <Navigate to="/admin" replace />;
+};
 
 // UI Components
 import { Toaster } from '@/components/ui/sonner';
@@ -39,6 +50,7 @@ const Layout: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
+      <AdminRouteGuard />
       {/* Sidebar */}
       <Sidebar 
         isMobileOpen={isMobileSidebarOpen} 

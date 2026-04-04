@@ -4,7 +4,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/contexts/useAuth';
 import { courseApi, topicApi, examApi, materialApi } from '@/api/client';
 import type { Course, Topic, Exam, Material } from '@/types';
 

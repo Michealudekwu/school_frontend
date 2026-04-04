@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/contexts/useAuth';
 import type { UserRole } from '@/types';
 
 // UI Components
@@ -13,7 +13,6 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { Separator } from '@/components/ui/separator';
-import { ScrollArea } from '@/components/ui/scroll-area';
 
 // Icons
 import {
@@ -41,10 +40,10 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
-  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, roles: ['student', 'teacher', 'admin'] },
-  { label: 'Courses', path: '/courses', icon: BookOpen, roles: ['student', 'teacher', 'admin'] },
+  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, roles: ['student', 'teacher'] },
+  { label: 'Courses', path: '/courses', icon: BookOpen, roles: ['student', 'teacher'] },
   { label: 'Performance', path: '/performance', icon: BarChart3, roles: ['student'] },
-  { label: 'Forum', path: '/forum', icon: MessageSquare, roles: ['student', 'teacher', 'admin'] },
+  { label: 'Forum', path: '/forum', icon: MessageSquare, roles: ['student', 'teacher'] },
   { label: 'Admin Panel', path: '/admin', icon: Shield, roles: ['admin'] },
   { label: 'Profile', path: '/profile', icon: Settings, roles: ['student', 'teacher', 'admin'] },
 ];
@@ -85,6 +84,7 @@ const SidebarContent: React.FC<SidebarContentProps> = ({ onNavigate }) => {
   const { user, logout, hasRole } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const homePath = hasRole('admin') ? '/admin' : '/dashboard';
 
   if (!user) return null;
 
@@ -100,7 +100,7 @@ const SidebarContent: React.FC<SidebarContentProps> = ({ onNavigate }) => {
       {/* Logo */}
       <div className="p-6">
         <Link 
-          to="/dashboard" 
+          to={homePath} 
           className="flex items-center gap-3"
           onClick={onNavigate}
         >
@@ -116,12 +116,15 @@ const SidebarContent: React.FC<SidebarContentProps> = ({ onNavigate }) => {
 
       <Separator />
 
-      {/* Navigation */}
-      <ScrollArea className="flex-1 py-4">
-        <nav className="px-3 space-y-1">
+      {/* Navigation — flex-1 + min-h-0 + overflow so links stay visible (ScrollArea alone can collapse height) */}
+      <nav className="flex-1 min-h-0 overflow-y-auto py-4">
+        <div className="px-3 space-y-1">
           {filteredNavItems.map((item) => {
-            const isActive = location.pathname === item.path || 
-                           (item.path !== '/dashboard' && location.pathname.startsWith(item.path));
+            const isActive =
+              location.pathname === item.path ||
+              (item.path !== '/dashboard' &&
+                item.path !== '/admin' &&
+                location.pathname.startsWith(`${item.path}/`));
             const Icon = item.icon;
             
             return (
@@ -143,8 +146,8 @@ const SidebarContent: React.FC<SidebarContentProps> = ({ onNavigate }) => {
               </Link>
             );
           })}
-        </nav>
-      </ScrollArea>
+        </div>
+      </nav>
 
       <Separator />
 

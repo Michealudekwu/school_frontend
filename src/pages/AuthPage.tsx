@@ -4,7 +4,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth } from '@/contexts/useAuth';
 import { departmentApi, levelApi } from '@/api/client';
 import type { Department, Level } from '@/types';
 
@@ -18,20 +18,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Separator } from '@/components/ui/separator';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { GraduationCap, BookOpen, User, Lock, Mail, Hash, AlertCircle, Loader2 } from 'lucide-react';
+import { GraduationCap, BookOpen, User, Lock, Mail, Hash, AlertCircle, Loader2, Shield } from 'lucide-react';
 
-type UserRole = 'student' | 'teacher';
+type UserRole = 'student' | 'teacher' | 'admin';
 
 const AuthPage: React.FC = () => {
   const navigate = useNavigate();
-  const { login, registerStudent, registerTeacher, isAuthenticated, isLoading: authLoading } = useAuth();
-  
+  const { login, registerStudent, registerTeacher, registerAdmin, isAuthenticated, user, isLoading: authLoading } = useAuth();
+
   // Redirect if already authenticated
   useEffect(() => {
-    if (isAuthenticated) {
-      navigate('/dashboard');
+    if (isAuthenticated && user) {
+      navigate(user.role === 'admin' ? '/admin' : '/dashboard');
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, user, navigate]);
 
   // ============================================
   // State
@@ -77,12 +77,12 @@ const AuthPage: React.FC = () => {
   });
 
   // ============================================
-  // Load Departments and Levels
+  // Load Departments and Levels (not needed for admin)
   // ============================================
   
   useEffect(() => {
     const loadData = async () => {
-      if (activeTab === 'register') {
+      if (activeTab === 'register' && registerRole !== 'admin') {
         setIsDataLoading(true);
         try {
           const [depts, lvls] = await Promise.all([
@@ -100,7 +100,7 @@ const AuthPage: React.FC = () => {
     };
     
     loadData();
-  }, [activeTab]);
+  }, [activeTab, registerRole]);
 
   // ============================================
   // Handlers
@@ -112,8 +112,8 @@ const AuthPage: React.FC = () => {
     setIsLoading(true);
     
     try {
-      await login(loginData.username, loginData.password);
-      navigate('/dashboard');
+      const loggedIn = await login(loginData.username, loginData.password);
+      navigate(loggedIn.role === 'admin' ? '/admin' : '/dashboard');
     } catch (err: any) {
       setError(err.message || 'Login failed. Please check your credentials.');
     } finally {
@@ -127,7 +127,15 @@ const AuthPage: React.FC = () => {
     setIsLoading(true);
     
     try {
-      if (registerRole === 'student') {
+      if (registerRole === 'admin') {
+        await registerAdmin({
+          username: commonRegisterData.username,
+          password: commonRegisterData.password,
+          first_name: commonRegisterData.first_name,
+          last_name: commonRegisterData.last_name,
+        });
+        navigate('/admin');
+      } else if (registerRole === 'student') {
         const dept = departments.find((d) => d.id.toString() === studentData.department);
         const lvl = levels.find((l) => l.id.toString() === studentData.level);
         if (!dept || !lvl) {
@@ -140,6 +148,7 @@ const AuthPage: React.FC = () => {
           department_name: dept.name,
           level_name: lvl.name,
         });
+        navigate('/dashboard');
       } else {
         const dept = departments.find((d) => d.id.toString() === teacherData.department);
         const lvl = levels.find((l) => l.id.toString() === teacherData.level);
@@ -153,8 +162,8 @@ const AuthPage: React.FC = () => {
           department_name: dept.name,
           level_name: [lvl.name],
         });
+        navigate('/dashboard');
       }
-      navigate('/dashboard');
     } catch (err: any) {
       setError(err.message || 'Registration failed. Please try again.');
     } finally {
@@ -254,7 +263,10 @@ const AuthPage: React.FC = () => {
                   <Label className="mb-3 block">I am a:</Label>
                   <RadioGroup
                     value={registerRole}
-                    onValueChange={(v) => setRegisterRole(v as UserRole)}
+                    onValueChange={(v) => {
+                      setRegisterRole(v as UserRole);
+                      setError(null);
+                    }}
                     className="flex gap-4"
                   >
                     <div className="flex items-center space-x-2">
@@ -271,11 +283,18 @@ const AuthPage: React.FC = () => {
                         Teacher
                       </Label>
                     </div>
+                    <div className="flex items-center space-x-2">
+                      <RadioGroupItem value="admin" id="admin" />
+                      <Label htmlFor="admin" className="cursor-pointer flex items-center gap-2">
+                        <Shield className="w-4 h-4" />
+                        Admin
+                      </Label>
+                    </div>
                   </RadioGroup>
                 </div>
                 
                 <form onSubmit={handleRegister} className="space-y-4">
-                  {/* Common Fields */}
+                  {/* Common Fields — always shown */}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="reg-username">Username *</Label>
@@ -330,142 +349,149 @@ const AuthPage: React.FC = () => {
                       />
                     </div>
                   </div>
-                  
-                  <div className="space-y-2">
-                    <Label htmlFor="reg-email">Email</Label>
-                    <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                      <Input
-                        id="reg-email"
-                        type="email"
-                        placeholder="email@university.edu"
-                        value={commonRegisterData.email}
-                        onChange={(e) => setCommonRegisterData({ ...commonRegisterData, email: e.target.value })}
-                        className="pl-10"
-                      />
-                    </div>
-                  </div>
-                  
-                  <Separator className="my-4" />
-                  
-                  {/* Role-Specific Fields */}
-                  {registerRole === 'student' ? (
-                    <div className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="reg-matric">Matric Number *</Label>
-                        <div className="relative">
-                          <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <Input
-                            id="reg-matric"
-                            placeholder="e.g., 2020/001"
-                            value={studentData.matric_number}
-                            onChange={(e) => setStudentData({ ...studentData, matric_number: e.target.value })}
-                            className="pl-10"
-                            required
-                          />
-                        </div>
-                      </div>
-                      
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <Label htmlFor="reg-dept">Department *</Label>
-                          <Select
-                            value={studentData.department}
-                            onValueChange={(v) => setStudentData({ ...studentData, department: v })}
-                            disabled={isDataLoading}
-                          >
-                            <SelectTrigger id="reg-dept" className="w-full">
-                              <SelectValue placeholder="Select department" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {departments.map((dept) => (
-                                <SelectItem key={dept.id} value={dept.id.toString()}>
-                                  {dept.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        
-                        <div className="space-y-2">
-                          <Label htmlFor="reg-level">Level *</Label>
-                          <Select
-                            value={studentData.level}
-                            onValueChange={(v) => setStudentData({ ...studentData, level: v })}
-                            disabled={isDataLoading}
-                          >
-                            <SelectTrigger id="reg-level" className="w-full">
-                              <SelectValue placeholder="Select level" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {levels.map((lvl) => (
-                                <SelectItem key={lvl.id} value={lvl.id.toString()}>
-                                  {lvl.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
+
+                  {/* Email — hidden for admin */}
+                  {registerRole !== 'admin' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="reg-email">Email</Label>
+                      <div className="relative">
+                        <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                        <Input
+                          id="reg-email"
+                          type="email"
+                          placeholder="email@university.edu"
+                          value={commonRegisterData.email}
+                          onChange={(e) => setCommonRegisterData({ ...commonRegisterData, email: e.target.value })}
+                          className="pl-10"
+                        />
                       </div>
                     </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="space-y-2">
-                        <Label htmlFor="reg-staffid">Staff ID *</Label>
-                        <div className="relative">
-                          <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                          <Input
-                            id="reg-staffid"
-                            placeholder="e.g., TCH-001"
-                            value={teacherData.staff_id}
-                            onChange={(e) => setTeacherData({ ...teacherData, staff_id: e.target.value })}
-                            className="pl-10"
-                            required
-                          />
+                  )}
+                  
+                  {/* Role-Specific Fields — hidden for admin */}
+                  {registerRole !== 'admin' && (
+                    <>
+                      <Separator className="my-4" />
+
+                      {registerRole === 'student' ? (
+                        <div className="space-y-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="reg-matric">Matric Number *</Label>
+                            <div className="relative">
+                              <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                              <Input
+                                id="reg-matric"
+                                placeholder="e.g., 2020/001"
+                                value={studentData.matric_number}
+                                onChange={(e) => setStudentData({ ...studentData, matric_number: e.target.value })}
+                                className="pl-10"
+                                required
+                              />
+                            </div>
+                          </div>
+                          
+                          <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                              <Label htmlFor="reg-dept">Department *</Label>
+                              <Select
+                                value={studentData.department}
+                                onValueChange={(v) => setStudentData({ ...studentData, department: v })}
+                                disabled={isDataLoading}
+                              >
+                                <SelectTrigger id="reg-dept" className="w-full">
+                                  <SelectValue placeholder="Select department" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {departments.map((dept) => (
+                                    <SelectItem key={dept.id} value={dept.id.toString()}>
+                                      {dept.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            
+                            <div className="space-y-2">
+                              <Label htmlFor="reg-level">Level *</Label>
+                              <Select
+                                value={studentData.level}
+                                onValueChange={(v) => setStudentData({ ...studentData, level: v })}
+                                disabled={isDataLoading}
+                              >
+                                <SelectTrigger id="reg-level" className="w-full">
+                                  <SelectValue placeholder="Select level" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {levels.map((lvl) => (
+                                    <SelectItem key={lvl.id} value={lvl.id.toString()}>
+                                      {lvl.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                      
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                          <Label htmlFor="reg-teacher-dept">Department *</Label>
-                          <Select
-                            value={teacherData.department}
-                            onValueChange={(v) => setTeacherData({ ...teacherData, department: v })}
-                            disabled={isDataLoading}
-                          >
-                            <SelectTrigger id="reg-teacher-dept" className="w-full">
-                              <SelectValue placeholder="Select department" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {departments.map((dept) => (
-                                <SelectItem key={dept.id} value={dept.id.toString()}>
-                                  {dept.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                      ) : (
+                        <div className="space-y-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="reg-staffid">Staff ID *</Label>
+                            <div className="relative">
+                              <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                              <Input
+                                id="reg-staffid"
+                                placeholder="e.g., TCH-001"
+                                value={teacherData.staff_id}
+                                onChange={(e) => setTeacherData({ ...teacherData, staff_id: e.target.value })}
+                                className="pl-10"
+                                required
+                              />
+                            </div>
+                          </div>
+                          
+                          <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                              <Label htmlFor="reg-teacher-dept">Department *</Label>
+                              <Select
+                                value={teacherData.department}
+                                onValueChange={(v) => setTeacherData({ ...teacherData, department: v })}
+                                disabled={isDataLoading}
+                              >
+                                <SelectTrigger id="reg-teacher-dept" className="w-full">
+                                  <SelectValue placeholder="Select department" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {departments.map((dept) => (
+                                    <SelectItem key={dept.id} value={dept.id.toString()}>
+                                      {dept.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="space-y-2">
+                              <Label htmlFor="reg-teacher-level">Level *</Label>
+                              <Select
+                                value={teacherData.level}
+                                onValueChange={(v) => setTeacherData({ ...teacherData, level: v })}
+                                disabled={isDataLoading}
+                              >
+                                <SelectTrigger id="reg-teacher-level" className="w-full">
+                                  <SelectValue placeholder="Select level" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {levels.map((lvl) => (
+                                    <SelectItem key={lvl.id} value={lvl.id.toString()}>
+                                      {lvl.name}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          </div>
                         </div>
-                        <div className="space-y-2">
-                          <Label htmlFor="reg-teacher-level">Level *</Label>
-                          <Select
-                            value={teacherData.level}
-                            onValueChange={(v) => setTeacherData({ ...teacherData, level: v })}
-                            disabled={isDataLoading}
-                          >
-                            <SelectTrigger id="reg-teacher-level" className="w-full">
-                              <SelectValue placeholder="Select level" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {levels.map((lvl) => (
-                                <SelectItem key={lvl.id} value={lvl.id.toString()}>
-                                  {lvl.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                    </div>
+                      )}
+                    </>
                   )}
                   
                   <Button 
@@ -479,7 +505,7 @@ const AuthPage: React.FC = () => {
                         Creating account...
                       </>
                     ) : (
-                      `Register as ${registerRole === 'student' ? 'Student' : 'Teacher'}`
+                      `Register as ${registerRole === 'student' ? 'Student' : registerRole === 'teacher' ? 'Teacher' : 'Admin'}`
                     )}
                   </Button>
                 </form>

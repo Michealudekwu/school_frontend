@@ -4,7 +4,8 @@
 
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { AuthProvider} from '@/contexts/AuthContext';
+import { useAuth } from './contexts/useAuth';
 
 // Components
 import Layout from '@/components/Layout';
@@ -20,13 +21,14 @@ import ForumPage from '@/pages/ForumPage';
 import ForumThreadPage from '@/pages/ForumThreadPage';
 import AdminPage from '@/pages/AdminPage';
 import ProfilePage from '@/pages/ProfilePage';
+import ExamEditPage from '@/pages/ExamEditPage';
 
 // ============================================
 // Public Route Component
 // ============================================
 
 const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
 
   if (isLoading) {
     return (
@@ -39,11 +41,26 @@ const PublicRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     );
   }
 
-  if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+  if (isAuthenticated && user) {
+    const home = user.role === 'admin' ? '/admin' : '/dashboard';
+    return <Navigate to={home} replace />;
   }
 
   return <>{children}</>;
+};
+
+/** Root and catch-all: send admins to /admin, everyone else to /dashboard. */
+const RoleHomeRedirect: React.FC = () => {
+  const { user, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
+      </div>
+    );
+  }
+  const to = user?.role === 'admin' ? '/admin' : '/dashboard';
+  return <Navigate to={to} replace />;
 };
 
 // ============================================
@@ -74,6 +91,7 @@ const App: React.FC = () => {
             <Route path="/courses" element={<CoursesPage />} />
             <Route path="/courses/:courseId" element={<CourseDetailPage />} />
             <Route path="/courses/:courseId/exam/:examId" element={<ExamPage />} />
+            <Route path="/courses/:courseId/exam/:examId/edit" element={<ExamEditPage />} />
             
             {/* Performance (Student Only) */}
             <Route path="/performance" element={<PerformancePage />} />
@@ -90,8 +108,8 @@ const App: React.FC = () => {
           </Route>
 
           {/* Default Redirect */}
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={<RoleHomeRedirect />} />
+          <Route path="*" element={<RoleHomeRedirect />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

@@ -59,6 +59,7 @@ export const clearToken = (): void => {
   localStorage.removeItem(REFRESH_KEY);
   localStorage.removeItem(USERNAME_KEY);
   localStorage.removeItem(USER_ID_KEY);
+  localStorage.removeItem('aesa_role');
 };
 
 export const setUserData = (userId: number, username: string): void => {
@@ -159,6 +160,18 @@ export const authApi = {
       body: JSON.stringify(data),
     }),
 
+  registerAdmin: (data: {
+    username: string;
+    password: string;
+    first_name?: string;
+    last_name?: string;
+  }): Promise<{ id: number; username: string }> =>
+    apiRequest<{ id: number; username: string }>('/users/register/admin/', {
+      method: 'POST',
+      requiresAuth: false,
+      body: JSON.stringify(data),
+    }),
+
   /** Returns Student or Teacher profile (nested `user` + role fields). */
   getCurrentUser: (): Promise<Student | Teacher> =>
     apiRequest<Student | Teacher>('/users/me/'),
@@ -185,9 +198,23 @@ export const authApi = {
       method: 'DELETE',
     }),
 
-  makeAdmin: (userId: number): Promise<void> =>
-    apiRequest<void>(`/users/${userId}/makeadmin/`, {
+  /** GET — returns all active non-staff users */
+  getActiveUsers: (): Promise<{
+    id: number;
+    username: string;
+    first_name: string;
+    last_name: string;
+    email: string;
+    is_active: boolean;
+    is_staff: boolean;
+  }[]> =>
+    apiRequest('/users/makeadmin/'),
+
+  /** POST — promotes user to admin; user_id sent in request body */
+  makeAdmin: (userId: number): Promise<{ message: string }> =>
+    apiRequest<{ message: string }>('/users/makeadmin/', {
       method: 'POST',
+      body: JSON.stringify({ user_id: userId }),
     }),
 };
 
@@ -293,6 +320,15 @@ export const courseApi = {
     apiRequest<Enrollment>(`/course/${courseId}/enroll/`, {
       method: 'POST',
     }),
+};
+
+// ============================================
+// Enrollment API
+// ============================================
+
+export const enrollmentApi = {
+  getMyEnrollments: (): Promise<Enrollment[]> =>
+    apiRequest<Enrollment[]>('/enrollments/'),
 };
 
 // ============================================
@@ -426,6 +462,9 @@ export const examApi = {
     apiRequest<void>(`/course/${courseId}/exam/${examId}/`, {
       method: 'DELETE',
     }),
+
+  getMyExamCount: (): Promise<{ count: number }> =>
+    apiRequest<{ count: number }>(`/exams/count/`),
 };
 
 // ============================================

@@ -2,10 +2,10 @@
 // Courses List Page
 // ============================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
-import { courseApi, departmentApi, levelApi } from '@/api/client';
+import { useAuth } from '@/contexts/useAuth';
+import { courseApi, departmentApi, levelApi, enrollmentApi } from '@/api/client';
 import type { Course, Department, Level } from '@/types';
 
 // UI Components
@@ -36,7 +36,7 @@ import { toast } from 'sonner';
 // ============================================
 
 const CoursesPage: React.FC = () => {
-  const { hasRole } = useAuth();
+  const { teacherProfile, studentProfile, user } = useAuth();
   const [courses, setCourses] = useState<Course[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [levels, setLevels] = useState<Level[]>([]);
@@ -45,7 +45,8 @@ const CoursesPage: React.FC = () => {
   const [selectedSemester, setSelectedSemester] = useState<'ALL' | 'FIRST' | 'SECOND'>('ALL');
   const [selectedLevel, setSelectedLevel] = useState<string>('');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('');
-  
+  const [enrolledCourseIds, setEnrolledCourseIds] = useState<Set<number>>(new Set());
+
   // Create course modal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newCourse, setNewCourse] = useState({
@@ -60,60 +61,59 @@ const CoursesPage: React.FC = () => {
   // Load Data
   // ============================================
 
-  useEffect(() => {
-    const loadData = async () => {
-      setIsLoading(true);
-      try {
-        // Load departments and levels
-        const [depts, lvls] = await Promise.all([
-          departmentApi.getAll(),
-          levelApi.getAll(),
-        ]);
-        setDepartments(depts);
-        setLevels(lvls);
-
-        // Set defaults
-        if (depts.length > 0) setSelectedDepartment(depts[0].id.toString());
-        if (lvls.length > 0) setSelectedLevel(lvls[0].id.toString());
-
-        // Load courses for first department/level
-        if (depts.length > 0 && lvls.length > 0) {
-          const coursesData = await courseApi.getByLevelAndDepartment(lvls[0].id, depts[0].id);
-          setCourses(coursesData);
-        }
-      } catch (error) {
-        console.error('Failed to load courses:', error);
-        toast.error('Failed to load courses');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadData();
-  }, []);
-
-  // Reload courses when filters change
-  useEffect(() => {
-    if (selectedLevel && selectedDepartment) {
-      loadCourses();
-    }
-  }, [selectedLevel, selectedDepartment]);
-
-  const loadCourses = async () => {
+  const fetchCoursesForFilters = useCallback(async () => {
+    if (!selectedLevel || !selectedDepartment) return;
     setIsLoading(true);
     try {
-      const coursesData = await courseApi.getByLevelAndDepartment(
-        parseInt(selectedLevel),
-        parseInt(selectedDepartment)
+      const raw = await courseApi.getByLevelAndDepartment(
+        parseInt(selectedLevel, 10),
+        parseInt(selectedDepartment, 10)
       );
-      setCourses(coursesData);
+      setCourses(
+        teacherProfile
+          ? raw.filter((c) => c.teacher?.id === teacherProfile.id)
+          : raw
+      );
     } catch (error) {
       console.error('Failed to load courses:', error);
       toast.error('Failed to load courses');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [selectedLevel, selectedDepartment, teacherProfile?.id]);
+
+  // Departments, levels, and student enrollments only (never call /enrollments/ unless studentProfile exists).
+  useEffect(() => {
+    if (!user) return;
+
+    const loadMeta = async () => {
+      try {
+        const [depts, lvls] = await Promise.all([departmentApi.getAll(), levelApi.getAll()]);
+        setDepartments(depts);
+        setLevels(lvls);
+
+        if (studentProfile != null) {
+          const enrollments = await enrollmentApi.getMyEnrollments();
+          setEnrolledCourseIds(new Set(enrollments.map((e) => e.course.id)));
+        } else {
+          setEnrolledCourseIds(new Set());
+        }
+
+        if (depts.length > 0) setSelectedDepartment(depts[0].id.toString());
+        if (lvls.length > 0) setSelectedLevel(lvls[0].id.toString());
+      } catch (error) {
+        console.error('Failed to load courses metadata:', error);
+        toast.error('Failed to load courses');
+      }
+    };
+
+    void loadMeta();
+  }, [user?.id, studentProfile?.id]);
+
+  useEffect(() => {
+    if (!user || !selectedLevel || !selectedDepartment) return;
+    void fetchCoursesForFilters();
+  }, [user?.id, selectedLevel, selectedDepartment, fetchCoursesForFilters]);
 
   // ============================================
   // Create Course
@@ -134,7 +134,7 @@ const CoursesPage: React.FC = () => {
       );
       toast.success('Course created successfully!');
       setIsCreateModalOpen(false);
-      loadCourses();
+      void fetchCoursesForFilters();
       setNewCourse({
         code: '',
         title: '',
@@ -161,6 +161,20 @@ const CoursesPage: React.FC = () => {
   });
 
   // ============================================
+  // Enroll in Course
+  // ============================================
+
+  const handleEnroll = async (courseId: number) => {
+    try {
+      await courseApi.enroll(courseId);
+      setEnrolledCourseIds((prev) => new Set([...prev, courseId]));
+      toast.success('Successfully enrolled in course!');
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to enroll in course');
+    }
+  };
+
+  // ============================================
   // Render
   // ============================================
 
@@ -173,7 +187,7 @@ const CoursesPage: React.FC = () => {
           <p className="text-slate-500 mt-1">Browse and manage your courses</p>
         </div>
         
-        {hasRole('teacher') && (
+        {teacherProfile && (
           <Button onClick={() => setIsCreateModalOpen(true)}>
             <Plus className="w-4 h-4 mr-2" />
             New Course
@@ -249,7 +263,12 @@ const CoursesPage: React.FC = () => {
           ) : filteredCourses.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredCourses.map((course) => (
-                <CourseCard key={course.id} course={course} />
+                <CourseCard
+                  key={course.id}
+                  course={course}
+                  isEnrolled={enrolledCourseIds.has(course.id)}
+                  onEnroll={studentProfile ? handleEnroll : undefined}
+                />
               ))}
             </div>
           ) : (
@@ -373,11 +392,30 @@ const CoursesPage: React.FC = () => {
 // Course Card Component
 // ============================================
 
-const CourseCard: React.FC<{ course: Course }> = ({ course }) => {
+interface CourseCardProps {
+  course: Course;
+  isEnrolled?: boolean;
+  onEnroll?: (courseId: number) => void;
+}
+
+const CourseCard: React.FC<CourseCardProps> = ({ course, isEnrolled = false, onEnroll }) => {
+  const [enrolling, setEnrolling] = useState(false);
+
   const getSemesterColor = (semester: string) => {
     return semester === 'FIRST' 
       ? 'bg-blue-100 text-blue-700 border-blue-200' 
       : 'bg-green-100 text-green-700 border-green-200';
+  };
+
+  const handleEnrollClick = async (e: React.MouseEvent) => {
+    e.preventDefault(); // prevent Link navigation
+    if (!onEnroll || isEnrolled || enrolling) return;
+    setEnrolling(true);
+    try {
+      await onEnroll(course.id);
+    } finally {
+      setEnrolling(false);
+    }
   };
 
   return (
@@ -416,7 +454,20 @@ const CourseCard: React.FC<{ course: Course }> = ({ course }) => {
 
           <div className="mt-4 pt-4 border-t flex items-center justify-between">
             <span className="text-sm text-slate-500">View Details</span>
-            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-primary transition-colors" />
+            <div className="flex items-center gap-2">
+              {onEnroll && (
+                <Button
+                  size="sm"
+                  variant={isEnrolled ? 'outline' : 'default'}
+                  disabled={isEnrolled || enrolling}
+                  onClick={handleEnrollClick}
+                  className="text-xs"
+                >
+                  {isEnrolled ? 'Enrolled' : enrolling ? 'Enrolling...' : 'Enroll'}
+                </Button>
+              )}
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-primary transition-colors" />
+            </div>
           </div>
         </CardContent>
       </Card>
